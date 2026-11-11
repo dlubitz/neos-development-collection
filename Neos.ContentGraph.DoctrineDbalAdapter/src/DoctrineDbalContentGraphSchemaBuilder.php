@@ -35,6 +35,7 @@ class DoctrineDbalContentGraphSchemaBuilder
             $this->createWorkspaceTable($connection->getDatabasePlatform()),
             $this->createContentStreamTable($connection->getDatabasePlatform()),
             $this->createContentStreamLayerTable($connection->getDatabasePlatform()),
+            $this->createTagSetTable(),
         ]);
     }
 
@@ -70,7 +71,8 @@ class DoctrineDbalContentGraphSchemaBuilder
             DbalSchemaFactory::columnForDimensionSpacePointHash('dimensionspacepointhash', $platform)->setNotnull(false),
             DbalSchemaFactory::columnForNodeAnchorPoint('parentnodeanchor', $platform)->setNotnull(false),
             DbalSchemaFactory::columnForNodeAnchorPoint('childnodeanchor', $platform)->setNotnull(false),
-            (new Column('subtreetags', self::type(Types::JSON)))->setNotnull(false),
+            // references {@see createTagSetTable()}, 0 = no tags, NULL = relation removed in this layer
+            (new Column('tagsetid', self::type(Types::INTEGER)))->setNotnull(false)->setDefault(0),
         ]);
 
         return $table
@@ -149,6 +151,23 @@ class DoctrineDbalContentGraphSchemaBuilder
         return $contentStreamLayerTable
             ->addIndex(['contentStreamLayer'])
             ->setPrimaryKey(['contentStreamId', 'contentStreamLayer']);
+    }
+
+    /**
+     * Immutable, append-only and layer independent set of subtree tags.
+     * The JSON has the same shape as {@see \Neos\ContentRepository\Core\Projection\ContentGraph\NodeTags::jsonSerialize()}
+     */
+    private function createTagSetTable(): Table
+    {
+        $tagSetTable = self::createTable($this->tableNames->tagSet(), [
+            (new Column('id', self::type(Types::INTEGER)))->setAutoincrement(true)->setNotnull(true),
+            (new Column('tags', self::type(Types::JSON)))->setNotnull(true),
+            (new Column('hash', self::type(Types::BINARY)))->setLength(20)->setFixed(true)->setNotnull(true),
+        ]);
+
+        return $tagSetTable
+            ->setPrimaryKey(['id'])
+            ->addUniqueIndex(['hash']);
     }
 
     /**

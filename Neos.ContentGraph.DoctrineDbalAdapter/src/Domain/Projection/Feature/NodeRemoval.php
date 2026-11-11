@@ -78,7 +78,7 @@ trait NodeRemoval
                   childnodeanchor,
                   sortpath,
                   depth,
-                  subtreetags,
+                  tagsetid,
                   dimensionspacepointhash,
                   contentstreamlayer
                 )
@@ -88,7 +88,7 @@ trait NodeRemoval
                   NULL as childnodeanchor,
                   NULL as sortpath,
                   NULL as depth,
-                  NULL as subtreetags,
+                  NULL as tagsetid,
                   NULL as dimensionspacepointhash,
                   :targetContentStreamLayer as contentstreamlayer
                 FROM

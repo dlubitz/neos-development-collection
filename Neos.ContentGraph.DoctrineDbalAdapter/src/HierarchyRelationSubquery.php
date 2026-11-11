@@ -102,7 +102,7 @@ use Neos\ContentRepository\Dbal\Query\SqlWhereConditionInterface;
  * - `childnodeanchor` see copy on write (set properties)
  *   - in theory its safe to access the nodes' node aggregate id which MUST be invariant across all layers
  * - `dimensionspacepointhash` see move dimension space point
- * - `subtreetags` see subtree tagging
+ * - `tagsetid` see subtree tagging
  * - `sortPath` see move node
  *
  * Additionally, all of these columns can be set to `NULL` signaling a node removal.

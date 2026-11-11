@@ -37,16 +37,12 @@ trait NodeMove
             }
 
             if ($newParentNodeAggregateId) {
+                // also updates the subtree tags of the moved subtree if the effective tags change with the new parent
                 $this->moveNodeBeneathParent(
                     $contentStreamLayers,
                     $nodeToBeMoved,
                     $newParentNodeAggregateId,
                     $succeedingSiblingForCoverage
-                );
-                $this->moveSubtreeTags(
-                    $contentStreamLayers,
-                    $newParentNodeAggregateId,
-                    $succeedingSiblingForCoverage->dimensionSpacePoint
                 );
             } else {
                 $this->moveNodeBeforeSucceedingSibling(
@@ -142,6 +138,9 @@ trait NodeMove
      *
      * The move target is given as $parentNodeAggregateId and $succeedingSiblingForCoverage.
      * We always move beneath the parent before the succeeding sibling if given (or to the end)
+     *
+     * The subtree tags of the moved node and its descendants are adjusted to the new parent in the same statements,
+     * {@see SubtreeTagging::determineTagSetIdMappingForMove()}
      */
     private function moveNodeBeneathParent(
         ContentStreamLayers $contentStreamLayers,
@@ -187,19 +186,38 @@ trait NodeMove
             $succeedingSiblingForCoverage->dimensionSpacePoint
         );
 
+        // determine the subtree tag changes caused by the new parent
+        $tagSetIdMapping = $this->determineTagSetIdMappingForMove(
+            $ingoingHierarchyRelation->tagSetId,
+            $this->tagSetIdForHierarchyRelation($contentStreamLayers, $newParent->relationAnchorPoint, $succeedingSiblingForCoverage->dimensionSpacePoint)
+        );
+        $newTagSetId = null;
+        $descendantTagSetIdMap = [];
+        if ($tagSetIdMapping !== null) {
+            [$mapTagSetId] = $tagSetIdMapping;
+            $newTagSetId = $mapTagSetId($ingoingHierarchyRelation->tagSetId);
+            // descendants are still found by the old sort path until they are re-pathed
+            $descendantTagSetIdMap = $this->buildTagSetIdMap(
+                $this->distinctTagSetIdsInRange($contentStreamLayers, $succeedingSiblingForCoverage->dimensionSpacePoint, $ingoingHierarchyRelation->sortPath),
+                $mapTagSetId
+            );
+        }
+
         // this is the actual move
         if ($contentStreamLayers->getWriteLayer()->equals($ingoingHierarchyRelation->contentStreamLayer)) {
             $ingoingHierarchyRelation->assignNewParentNode(
                 $newParent->relationAnchorPoint,
                 $newSortPath,
                 $this->dbal,
-                $this->tableNames
+                $this->tableNames,
+                $newTagSetId,
             );
         } else {
             $copiedHierarchyRelation = $ingoingHierarchyRelation->with(
                 parentNodeAnchor: $newParent->relationAnchorPoint,
                 contentStreamLayer: $contentStreamLayers->getWriteLayer(),
                 sortPath: $newSortPath,
+                tagSetId: $newTagSetId,
             );
             $copiedHierarchyRelation->addToDatabase(
                 $this->dbal,
@@ -211,8 +229,20 @@ trait NodeMove
             $contentStreamLayers,
             $succeedingSiblingForCoverage->dimensionSpacePoint,
             $ingoingHierarchyRelation->sortPath,
-            $newSortPath
+            $newSortPath,
+            $descendantTagSetIdMap,
         );
+
+        if ($tagSetIdMapping !== null) {
+            [$mapTagSetId, $removedTags] = $tagSetIdMapping;
+            if ($ingoingHierarchyRelation->sortPath->equals($newSortPath)) {
+                // no re-path happened, so the descendants' tag sets were not remapped yet
+                $this->remapTagSetsInRange($contentStreamLayers, $succeedingSiblingForCoverage->dimensionSpacePoint, $newSortPath, $mapTagSetId);
+            }
+            foreach ($removedTags as $removedTag) {
+                $this->restoreInheritedTagBelowExplicitlyTaggedDescendants($contentStreamLayers, $succeedingSiblingForCoverage->dimensionSpacePoint, $newSortPath, $removedTag);
+            }
+        }
     }
 
     /**

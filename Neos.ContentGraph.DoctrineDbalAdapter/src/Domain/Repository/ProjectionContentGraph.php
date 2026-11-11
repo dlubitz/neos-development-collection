@@ -62,7 +62,7 @@ class ProjectionContentGraph
         $hierarchyRelationQuery = $this->subqueries->forHierarchyRelation($contentStreamLayers)->withDimensionSpacePoint($originDimensionSpacePoint->toDimensionSpacePoint())->withPossibleChildNodeAggregateId($nodeAggregateIdCondition);
         $parentNodeStatement = <<<SQL
             SELECT
-                pn.*, ph.subtreetags, dsp.dimensionspacepoint AS origindimensionspacepoint
+                pn.*, dsp.dimensionspacepoint AS origindimensionspacepoint
             FROM
                 {$hierarchyRelationQuery->toSql()} AS ph
                 INNER JOIN {$this->tableNames->node()} pn ON ph.parentnodeanchor = pn.relationanchorpoint
@@ -97,7 +97,7 @@ class ProjectionContentGraph
         $hierarchyRelationQuery = $this->subqueries->forHierarchyRelation($contentStreamLayers)->withDimensionSpacePoint($coveredDimensionSpacePoint)->withPossibleChildNodeAggregateId($nodeAggregateIdCondition);
         $nodeInAggregateStatement = <<<SQL
             SELECT
-                n.*, h.subtreetags, dsp.dimensionspacepoint AS origindimensionspacepoint
+                n.*, dsp.dimensionspacepoint AS origindimensionspacepoint
             FROM
                 {$this->tableNames->node()} n
                 INNER JOIN {$hierarchyRelationQuery->toSql()} h ON h.childnodeanchor = n.relationanchorpoint
@@ -455,7 +455,7 @@ class ProjectionContentGraph
             NodeRelationAnchorPoint::fromInteger((int)$rawData['childnodeanchor']),
             $dimensionSpacePoint,
             NodeSortPath::fromString($rawData['sortpath']),
-            NodeFactory::extractNodeTagsFromJson($rawData['subtreetags']),
+            (int)$rawData['tagsetid'],
         );
     }
 

@@ -257,12 +257,13 @@ final class ContentGraph implements ContentGraphInterface
             ->andWhere('cn.origindimensionspacepointhash = ' . $hierarchyRelationQuery->getParameters()->getReference('dimensionSpacePointHash'));
 
         $queryBuilder = $this->createQueryBuilder()
-            ->select('n.*, h.subtreetags, dsp.dimensionspacepoint AS covereddimensionspacepoint')
+            ->select('n.*, ' . $this->nodeQueryBuilder->subtreeTagsSelect('h') . ', dsp.dimensionspacepoint AS covereddimensionspacepoint')
             ->from($this->tableNames->node(), 'n')
             ->innerJoinTableSubquery('n', $this->hierarchyRelationQuery, 'h', 'h.childnodeanchor = n.relationanchorpoint')
             ->innerJoin('h', $this->tableNames->dimensionSpacePoints(), 'dsp', 'dsp.hash = h.dimensionspacepointhash')
             ->where('n.nodeaggregateid = (' . $subQueryBuilder->getSQL() . ')')
             ->mergeParametersFromBuilder($subQueryBuilder);
+        $this->nodeQueryBuilder->joinSubtreeTags($queryBuilder, 'h');
 
         return $this->nodeFactory->mapNodeRowsToNodeAggregate(
             $this->fetchRows($queryBuilder),
@@ -317,13 +318,18 @@ final class ContentGraph implements ContentGraphInterface
     public function findNodeAggregatesTaggedBy(SubtreeTag $subtreeTag): NodeAggregates
     {
         $queryBuilder =  $this->createQueryBuilder()
-            ->select('STRAIGHT_JOIN n.*, h.subtreetags, dsp.dimensionspacepoint AS covereddimensionspacepoint')
+            ->select('STRAIGHT_JOIN n.*, ' . $this->nodeQueryBuilder->subtreeTagsSelect('h') . ', dsp.dimensionspacepoint AS covereddimensionspacepoint')
             // select the subtree tags from tagged (t) h and then join h again to fetch all node rows in that aggregate
-            ->fromTableSubquery($this->hierarchyRelationQuery->withWhereCondition(StaticWhereCondition::fromString('h', 'JSON_EXTRACT(h.subtreetags, :tagPath) LIKE "true"')), 'th')
+            // explicitly tagged relations are found via the (few) tag sets containing the tag explicitly; LIKE as MariaDB returns the JSON literal as string
+            ->fromTableSubquery($this->hierarchyRelationQuery->withWhereCondition(StaticWhereCondition::fromString(
+                'h',
+                'h.tagsetid IN (SELECT ett.id FROM ' . $this->tableNames->tagSet() . ' ett WHERE JSON_EXTRACT(ett.tags, :tagPath) LIKE "true")'
+            )), 'th')
             ->innerJoinTableSubquery('th', $this->hierarchyRelationQuery, 'h', 'th.childnodeanchor = h.childnodeanchor')
             ->innerJoin('h', $this->tableNames->node(), 'n', 'h.childnodeanchor = n.relationanchorpoint')
             ->innerJoin('h', $this->tableNames->dimensionSpacePoints(), 'dsp', 'dsp.hash = h.dimensionspacepointhash')
             ->setParameter('tagPath', '$."' . $subtreeTag->value . '"');
+        $this->nodeQueryBuilder->joinSubtreeTags($queryBuilder, 'h');
 
         return $this->mapQueryBuilderToNodeAggregates($queryBuilder);
     }

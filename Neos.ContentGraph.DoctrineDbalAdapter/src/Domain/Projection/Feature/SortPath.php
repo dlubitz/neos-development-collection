@@ -144,23 +144,39 @@ trait SortPath
             ->addToDatabase($this->dbal, $this->tableNames);
     }
 
+    /**
+     * Rewrites the sort path prefix (and depth) of all descendants of $oldSortPath to $newSortPath.
+     *
+     * Optionally remaps the tag set ids of the descendants in the same statement, {@see SubtreeTagging::remapTagSetsInRange()}
+     * Rows whose tag set id is not part of the map keep their tag set.
+     *
+     * @param array<int,int>|null $tagSetIdMap old tag set id => new tag set id
+     */
     private function repathDescendants(
         ContentStreamLayers $contentStreamLayers,
         DimensionSpacePoint $dimensionSpacePoint,
         NodeSortPath $oldSortPath,
         NodeSortPath $newSortPath,
+        ?array $tagSetIdMap = null,
     ): void {
         if ($oldSortPath->equals($newSortPath)) {
             return;
         }
 
+        $rangeCondition = StaticWhereCondition::fromString('h', 'h.sortpath >= :descendantRangeStart AND h.sortpath < :descendantRangeEnd');
         $hierarchyRelationQuery = $this->subqueries->forHierarchyRelation($contentStreamLayers)
             ->withDimensionSpacePoint($dimensionSpacePoint)
-            ->withWhereCondition(StaticWhereCondition::fromString('h', 'h.sortpath >= :descendantRangeStart AND h.sortpath < :descendantRangeEnd'));
+            ->withWhereCondition($rangeCondition)
+            // the range also pre-filters the candidates, so the (contentstreamlayer, dimensionspacepointhash, sortpath) index is used
+            ->withPossibleWhereCondition($rangeCondition);
         $rangeParameters = [
             'descendantRangeStart' => $oldSortPath->rangeStart(),
             'descendantRangeEnd' => $oldSortPath->rangeEnd(),
         ];
+
+        $tagSetIdMap = array_filter($tagSetIdMap ?? [], static fn (int $new, int $old) => $new !== $old, ARRAY_FILTER_USE_BOTH);
+        $tagSetIdSql = $tagSetIdMap === [] ? 'h.tagsetid' : self::tagSetIdCaseSql('h.tagsetid', $tagSetIdMap);
+        $onDuplicateKeyUpdateTagSetIdSql = $tagSetIdMap === [] ? '' : ', tagsetid = VALUES(tagsetid)';
 
         /*
          * TODO: Do we need to verify the resulting path lengths (strlen(sortpath) < MAX length) before inserting them into hierarchy relations table?
@@ -173,7 +189,7 @@ trait SortPath
               childnodeanchor,
               sortpath,
               depth,
-              subtreetags,
+              tagsetid,
               dimensionspacepointhash,
               contentstreamlayer
             )
@@ -183,12 +199,12 @@ trait SortPath
               h.childnodeanchor,
               CONCAT(:newSortPath, SUBSTRING(h.sortpath, :oldSortPathLength + 1)) AS sortpath,
               h.depth + :depthDelta AS depth,
-              h.subtreetags,
+              {$tagSetIdSql} AS tagsetid,
               h.dimensionspacepointhash,
               :targetContentStreamLayer AS contentstreamlayer
             FROM
               {$hierarchyRelationQuery->toSql()} h
-            ON DUPLICATE KEY UPDATE sortpath = VALUES(sortpath), depth = VALUES(depth)
+            ON DUPLICATE KEY UPDATE sortpath = VALUES(sortpath), depth = VALUES(depth){$onDuplicateKeyUpdateTagSetIdSql}
             SQL;
         try {
             $this->dbal->executeStatement($repathStatement, [

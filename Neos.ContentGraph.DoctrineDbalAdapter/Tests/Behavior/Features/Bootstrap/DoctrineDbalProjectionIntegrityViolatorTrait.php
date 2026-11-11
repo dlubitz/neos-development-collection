@@ -18,7 +18,7 @@ use Doctrine\DBAL\Exception as DBALException;
 use Doctrine\DBAL\Exception\InvalidArgumentException;
 use Neos\ContentGraph\DoctrineDbalAdapter\Domain\Projection\ContentStreamLayer;
 use Neos\ContentGraph\DoctrineDbalAdapter\Domain\Projection\NodeSortPath;
-use Neos\ContentGraph\DoctrineDbalAdapter\Domain\Repository\NodeFactory;
+use Neos\ContentGraph\DoctrineDbalAdapter\Domain\Projection\TagSets;
 use Neos\ContentGraph\DoctrineDbalAdapter\Tests\Behavior\Features\Bootstrap\Helpers\TestingNodeAggregateId;
 use Neos\ContentRepository\Core\DimensionSpace\DimensionSpacePoint;
 use Neos\ContentRepository\Core\DimensionSpace\OriginDimensionSpacePoint;
@@ -67,8 +67,9 @@ trait DoctrineDbalProjectionIntegrityViolatorTrait
         $dataset = $this->transformPayloadTableToDataset($payloadTable);
         $subtreeTagToRemove = SubtreeTag::fromString($dataset['subtreeTag']);
         $record = $this->transformDatasetToHierarchyRelationRecord($dataset);
-        $subtreeTags = NodeFactory::extractNodeTagsFromJson($record['subtreetags']);
-        unset($record['subtreetags'], $record['sortpath'], $record['depth']);
+        $tagSets = new TagSets($this->dbal, $this->tableNames());
+        $subtreeTags = $tagSets->get($record['tagsetid']);
+        unset($record['tagsetid'], $record['sortpath'], $record['depth']);
 
         if (!$subtreeTags->contain($subtreeTagToRemove)) {
             throw new \RuntimeException(sprintf('Failed to remove subtree tag "%s" because that tag is not set', $subtreeTagToRemove->value), 1708618267);
@@ -76,7 +77,7 @@ trait DoctrineDbalProjectionIntegrityViolatorTrait
         $this->dbal->update(
             $this->tableNames()->hierarchyRelation(),
             [
-                'subtreetags' => json_encode($subtreeTags->without($subtreeTagToRemove), JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT),
+                'tagsetid' => $tagSets->intern($subtreeTags->without($subtreeTagToRemove)),
             ],
             $record
         );
@@ -104,7 +105,7 @@ trait DoctrineDbalProjectionIntegrityViolatorTrait
     {
         $dataset = $this->transformPayloadTableToDataset($payloadTable);
         $record = $this->transformDatasetToHierarchyRelationRecord($dataset);
-        unset($record['sortpath'], $record['subtreetags'], $record['depth']);
+        unset($record['sortpath'], $record['tagsetid'], $record['depth']);
 
         $newParentHierarchyRelation = $this->findHierarchyRelationByIds(
             $this->requireSingleWriteLayer(
@@ -132,7 +133,7 @@ trait DoctrineDbalProjectionIntegrityViolatorTrait
     {
         $dataset = $this->transformPayloadTableToDataset($payloadTable);
         $record = $this->transformDatasetToHierarchyRelationRecord($dataset);
-        unset($record['sortpath'], $record['subtreetags'], $record['depth']);
+        unset($record['sortpath'], $record['tagsetid'], $record['depth']);
 
         $this->dbal->update(
             $this->tableNames()->hierarchyRelation(),
@@ -294,7 +295,7 @@ trait DoctrineDbalProjectionIntegrityViolatorTrait
             'childnodeanchor' => $childHierarchyRelation !== null ? $childHierarchyRelation['childnodeanchor'] : 8888888,
             'sortpath' => $nodeSortPath->value,
             'depth' => $nodeSortPath->getDepth(),
-            'subtreetags' => $parentHierarchyRelation !== null ? $parentHierarchyRelation['subtreetags'] : '{}',
+            'tagsetid' => $parentHierarchyRelation !== null ? (int)$parentHierarchyRelation['tagsetid'] : TagSets::EMPTY,
         ];
     }
 
